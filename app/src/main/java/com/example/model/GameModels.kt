@@ -288,6 +288,7 @@ data class HudSnapshot(
     val isAds: Boolean = false,
     val adsBlend: Float = 0f,
     val isSliding: Boolean = false,
+    val stamina: Float = 1f,
     val currentFps: Int = 60,
     val blueScore: Int = 0,
     val redScore: Int = 0,

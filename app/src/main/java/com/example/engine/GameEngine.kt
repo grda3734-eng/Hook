@@ -389,9 +389,20 @@ class GameEngine(context: Context) {
     private var landingDip = 0f
     var idleBreathTime = 0f
         private set
+    private var playerStamina = 1f
+    private var breathCooldown = 0f
+    private var postSprintBreaths = 0
+    private var heartbeatTimer = 0f
     private var deathElapsed = 0f
     private var deathStartEye = GameConstants.PLAYER_EYE_HEIGHT
     private var deathRollDir = 1f
+
+    // Dynamic Muzzle Light (read on GL thread)
+    val muzzleLightPos = Vec3()
+    var muzzleLightIntensity = 0f
+        private set
+    var muzzleLightMythic = false
+        private set
 
     // Match tracking
     private var blueScore = 0
@@ -693,6 +704,7 @@ class GameEngine(context: Context) {
             slideTimer = GameConstants.PLAYER_SLIDE_DURATION
             slideCooldown = 0.72f
             isCrouching = false
+            playerStamina = max(0f, playerStamina - 0.14f)
             val f = -touchMoveY
             val r = touchMoveX
             tmpForward.set(-sin(yaw), 0f, -cos(yaw))
@@ -900,7 +912,14 @@ class GameEngine(context: Context) {
             )
         }
 
-        vfx.update(dt)
+        vfx.update(dt) {
+            if (playerAlive && activeSlot < 2) {
+                sound.playCasingClink()
+            }
+        }
+        if (muzzleLightIntensity > 0f) {
+            muzzleLightIntensity = max(0f, muzzleLightIntensity - dt * 14f)
+        }
 
         val nowMs = System.currentTimeMillis()
         if (killFeed.isNotEmpty() && nowMs - killFeed[0].timestampMs > 6500L) {
@@ -999,6 +1018,11 @@ class GameEngine(context: Context) {
         currentEyeHeight = GameConstants.PLAYER_EYE_HEIGHT
         cameraFov = 72f
         playerHealth = playerMaxHealth
+        playerStamina = 1f
+        breathCooldown = 0f
+        postSprintBreaths = 0
+        heartbeatTimer = 0f
+        muzzleLightIntensity = 0f
         playerAlive = true
         yaw = if (spawn.x < 0f) -PI.toFloat() / 2f else PI.toFloat() / 2f
         pitch = 0f
@@ -1072,6 +1096,7 @@ class GameEngine(context: Context) {
             isGrounded = false
             isCrouching = false
             jumpTakeoffSpring = -0.058f
+            playerStamina = max(0f, playerStamina - 0.10f)
             sound.playJumpTakeoff()
 
             if (sliding) {
@@ -1140,9 +1165,10 @@ class GameEngine(context: Context) {
             playerVelY = 0f
             isGrounded = true
             coyoteTimer = 0.12f
-            if (!wasGrounded && prevVelY < -3.2f) {
-                landingDip = -min(0.14f, abs(prevVelY) * 0.015f)
-                sound.playLandImpact()
+            if (!wasGrounded && prevVelY < -3.0f) {
+                val impactSpeed = abs(prevVelY)
+                landingDip = -min(0.16f, impactSpeed * 0.016f)
+                sound.playLandImpact(impactSpeed)
             }
         } else {
             isGrounded = false
@@ -1165,6 +1191,43 @@ class GameEngine(context: Context) {
         val moving = len > 0.1f && isGrounded && !sliding
         walkWeight = Math3D.damp(walkWeight, if (moving) 1f else 0f, 11f, dt)
         idleBreathTime += dt
+
+        // Stamina & realistic breathing / low-HP heartbeat
+        if (sprinting && moving) {
+            playerStamina = max(0f, playerStamina - dt * 0.20f)
+            if (playerStamina < 0.55f) {
+                postSprintBreaths = max(postSprintBreaths, 2)
+            }
+        } else {
+            val recoverRate = if (moving) 0.14f else 0.24f
+            playerStamina = min(1f, playerStamina + dt * recoverRate)
+        }
+
+        if (breathCooldown > 0f) breathCooldown -= dt
+        if (breathCooldown <= 0f) {
+            when {
+                playerStamina < 0.28f || (playerHealth < 35f && (sprinting || moving)) -> {
+                    sound.playPlayerBreath(heavy = true, volume = 0.58f)
+                    breathCooldown = 0.78f
+                }
+                (sprinting && playerStamina < 0.72f) || postSprintBreaths > 0 -> {
+                    sound.playPlayerBreath(heavy = playerStamina < 0.45f, volume = 0.44f)
+                    if (!sprinting && postSprintBreaths > 0) postSprintBreaths--
+                    breathCooldown = 0.92f
+                }
+            }
+        }
+
+        if (playerHealth < 35f && playerAlive) {
+            heartbeatTimer -= dt
+            if (heartbeatTimer <= 0f) {
+                val urgency = (35f - playerHealth) / 35f
+                sound.playLowHpHeartbeat(0.45f + urgency * 0.35f)
+                heartbeatTimer = Math3D.lerp(1.05f, 0.58f, urgency)
+            }
+        } else {
+            heartbeatTimer = 0f
+        }
 
         if (moving) {
             val strideFreq = when {
@@ -1333,7 +1396,8 @@ class GameEngine(context: Context) {
 
         adsBlend = Math3D.damp(adsBlend, if (allowAds) 1f else 0f, cfg.adsSpeed, dt)
         val adsEase = adsBlend * adsBlend * (3f - 2f * adsBlend)
-        cameraFov = Math3D.lerp(72f, cfg.adsFov, adsEase)
+        val sprintFovBoost = if (isCurrentlySprinting && walkWeight > 0.35f && !allowAds) 4.2f else if (slideTimer > 0f && !allowAds) 5.5f else 0f
+        cameraFov = Math3D.damp(cameraFov, Math3D.lerp(72f + sprintFovBoost, cfg.adsFov, adsEase), 12f, dt)
 
         weaponKickZ = Math3D.damp(weaponKickZ, 0f, 16f, dt)
         weaponKickRotX = Math3D.damp(weaponKickRotX, 0f, 14f, dt)
@@ -1819,6 +1883,9 @@ class GameEngine(context: Context) {
         if (!cfg.isSniperScope || adsBlend < 0.78f) {
             Math3D.rotateYXZ(0f, 0f, -1f, cameraPitch, cameraYaw, cameraRoll, tmpForward)
             vfx.spawnMuzzleFlash(tmpMuzzlePos, tmpForward, mythic = isMythic)
+            muzzleLightPos.copyFrom(tmpMuzzlePos)
+            muzzleLightIntensity = 1.0f
+            muzzleLightMythic = isMythic
         }
 
         val localEjX = vm.posX + mount.ejectLocal.x
@@ -2187,6 +2254,7 @@ class GameEngine(context: Context) {
             isAds = effectiveAds,
             adsBlend = adsBlend,
             isSliding = slideTimer > 0f,
+            stamina = playerStamina,
             currentFps = currentFps,
             blueScore = if (isTeamMode) blueScore else playerKills,
             redScore = if (isTeamMode) redScore else topFfaBot,

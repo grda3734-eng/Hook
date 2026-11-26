@@ -116,6 +116,9 @@ private class StrikeZoneRenderer(
     private var uLitSunColorLoc = 0
     private var uLitAmbientSkyLoc = 0
     private var uLitAmbientGroundLoc = 0
+    private var uLitMuzzlePosLoc = 0
+    private var uLitMuzzleColorLoc = 0
+    private var uLitWorldAoLoc = 0
 
     // Unlit uniforms
     private var uUnlitMvpLoc = 0
@@ -228,7 +231,7 @@ private class StrikeZoneRenderer(
             drawSkyDome(mapCfg, fov, sdx, sdy, sdz, settings.graphicsQuality)
 
             // 2. Setup Lit World Shader Uniforms
-            beginLitPass(mapCfg, sdx, sdy, sdz)
+            beginLitPass(mapCfg, sdx, sdy, sdz, worldAo = 1f)
 
             // Opaque Map Geometry
             Matrix.setIdentityM(mRoot, 0)
@@ -253,7 +256,7 @@ private class StrikeZoneRenderer(
 
             // Translucent World Pass (Windows, Water, Crates/Parachutes, VFX, Badges, Labels)
             GLES30.glDepthMask(false)
-            beginLitPass(mapCfg, sdx, sdy, sdz)
+            beginLitPass(mapCfg, sdx, sdy, sdz, worldAo = 1f)
             Matrix.setIdentityM(mRoot, 0)
             setLitModelAndNormal(mRoot)
             GLES30.glUniform3f(uLitEmissiveLoc, 0f, 0f, 0f)
@@ -318,7 +321,7 @@ private class StrikeZoneRenderer(
             GLES30.glDepthMask(true)
 
             // Golden turntable pedestal
-            beginLitPass(mapCfg, sdx, sdy, sdz)
+            beginLitPass(mapCfg, sdx, sdy, sdz, worldAo = 0f)
             drawLitShape(mRoot, PrimitiveShape.CYLINDER, textures.polymerTex, 0x1A2230, 0x000000, 0f, -0.02f, 0f, 0f, 0f, 0f, 1.24f, 0.04f, 1.24f)
             drawLitShape(mRoot, PrimitiveShape.CYLINDER, textures.whiteTex, 0xF5B82E, 0x996B0A, 0f, 0.002f, 0f, 0f, 0f, 0f, 1.27f, 0.012f, 1.27f)
 
@@ -330,7 +333,7 @@ private class StrikeZoneRenderer(
             Matrix.multiplyMM(mRoot, 0, camWorldMatrix, 0, identityTranslated(0.04f, -0.02f, -0.94f), 0)
             Matrix.rotateM(mRoot, 0, radToDeg(engine.lobbyAnchorYaw), 0f, 1f, 0f)
 
-            beginLitPass(mapCfg, sdx, sdy, sdz)
+            beginLitPass(mapCfg, sdx, sdy, sdz, worldAo = 0f)
             // Mini turntable beneath weapon
             drawLitShape(mRoot, PrimitiveShape.CYLINDER, textures.polymerTex, 0x151D2B, 0x000000, 0f, -0.19f, 0f, 0f, 0f, 0f, 0.69f, 0.024f, 0.69f)
             drawLitShape(mRoot, PrimitiveShape.CYLINDER, textures.whiteTex, 0xF5B82E, 0xB88212, 0f, -0.175f, 0f, 0f, 0f, 0f, 0.71f, 0.008f, 0.71f)
@@ -487,7 +490,7 @@ private class StrikeZoneRenderer(
         Matrix.rotateM(mRoot, 0, radToDeg(vm.rotX), 1f, 0f, 0f)
         Matrix.rotateM(mRoot, 0, radToDeg(vm.rotZ), 0f, 0f, 1f)
 
-        beginLitPass(mapCfg, sdx, sdy, sdz)
+        beginLitPass(mapCfg, sdx, sdy, sdz, worldAo = 0f)
 
         // Draw Weapon / Melee / Medkit
         when (vm.slot) {
@@ -1060,7 +1063,13 @@ private class StrikeZoneRenderer(
 
     // ==================== SHADER & PRIMITIVE DRAW HELPERS ====================
 
-    private fun beginLitPass(mapCfg: com.example.model.MapConfig, sdx: Float, sdy: Float, sdz: Float) {
+    private fun beginLitPass(
+        mapCfg: com.example.model.MapConfig,
+        sdx: Float,
+        sdy: Float,
+        sdz: Float,
+        worldAo: Float
+    ) {
         GLES30.glUseProgram(litProgram)
         GLES30.glUniform3f(uLitFogColorLoc, redF(mapCfg.fogColor), greenF(mapCfg.fogColor), blueF(mapCfg.fogColor))
         GLES30.glUniform1f(uLitFogDensityLoc, mapCfg.fogDensity)
@@ -1068,12 +1077,20 @@ private class StrikeZoneRenderer(
         GLES30.glUniform3f(uLitSunDirLoc, sdx, sdy, sdz)
         GLES30.glUniform3f(
             uLitSunColorLoc,
-            redF(mapCfg.sunColor) * (mapCfg.sunIntensity * 0.45f),
-            greenF(mapCfg.sunColor) * (mapCfg.sunIntensity * 0.45f),
-            blueF(mapCfg.sunColor) * (mapCfg.sunIntensity * 0.45f)
+            redF(mapCfg.sunColor) * (mapCfg.sunIntensity * 0.48f),
+            greenF(mapCfg.sunColor) * (mapCfg.sunIntensity * 0.48f),
+            blueF(mapCfg.sunColor) * (mapCfg.sunIntensity * 0.48f)
         )
         GLES30.glUniform3f(uLitAmbientSkyLoc, redF(mapCfg.ambientSky) * 0.65f, greenF(mapCfg.ambientSky) * 0.65f, blueF(mapCfg.ambientSky) * 0.65f)
         GLES30.glUniform3f(uLitAmbientGroundLoc, redF(mapCfg.ambientGround) * 0.55f, greenF(mapCfg.ambientGround) * 0.55f, blueF(mapCfg.ambientGround) * 0.55f)
+        val mInt = engine.muzzleLightIntensity
+        GLES30.glUniform3f(uLitMuzzlePosLoc, engine.muzzleLightPos.x, engine.muzzleLightPos.y, engine.muzzleLightPos.z)
+        if (engine.muzzleLightMythic) {
+            GLES30.glUniform3f(uLitMuzzleColorLoc, 0.72f * mInt * 2.2f, 0.34f * mInt * 2.2f, 1.0f * mInt * 2.2f)
+        } else {
+            GLES30.glUniform3f(uLitMuzzleColorLoc, 1.0f * mInt * 2.0f, 0.68f * mInt * 2.0f, 0.28f * mInt * 2.0f)
+        }
+        GLES30.glUniform1f(uLitWorldAoLoc, worldAo)
     }
 
     private fun drawLitShape(
@@ -1512,6 +1529,9 @@ private class StrikeZoneRenderer(
             uniform vec3 uSunColor;
             uniform vec3 uAmbientSky;
             uniform vec3 uAmbientGround;
+            uniform vec3 uMuzzlePos;
+            uniform vec3 uMuzzleColor;
+            uniform float uWorldAo;
             out vec4 fragColor;
 
             void main() {
@@ -1519,15 +1539,53 @@ private class StrikeZoneRenderer(
                 float alpha = texel.a * uTint.a;
                 if (alpha < 0.04) discard;
                 vec3 albedo = texel.rgb * uTint.rgb;
+                float luma = dot(texel.rgb, vec3(0.299, 0.587, 0.114));
 
+                // Screen-space micro-bump perturbation derived from texture detail
                 vec3 n = normalize(vWorldNormal);
-                vec3 hemi = mix(uAmbientGround, uAmbientSky, n.y * 0.5 + 0.5);
-                float ndl = max(dot(n, normalize(uSunDir)), 0.0);
-                vec3 viewDir = normalize(uCamPos - vWorldPos);
-                vec3 halfDir = normalize(normalize(uSunDir) + viewDir);
-                float spec = pow(max(dot(n, halfDir), 0.0), 22.0) * 0.16;
+                vec3 dPdx = dFdx(vWorldPos);
+                vec3 dPdy = dFdy(vWorldPos);
+                float dLdx = dFdx(luma);
+                float dLdy = dFdy(luma);
+                vec3 surfGrad = dPdx * dLdx + dPdy * dLdy;
+                float gradLen = length(surfGrad);
+                if (gradLen > 0.0001) {
+                    vec3 bump = normalize(n - clamp(surfGrad * 2.4, vec3(-0.35), vec3(0.35)));
+                    n = normalize(mix(n, bump, 0.45));
+                }
 
-                vec3 color = albedo * (hemi + uSunColor * ndl) + uSunColor * spec + uEmissive;
+                // Hemispheric sky/ground ambient + subtle contact AO near floor
+                vec3 hemi = mix(uAmbientGround, uAmbientSky, n.y * 0.5 + 0.5);
+                float groundAo = mix(1.0, 0.80 + 0.20 * smoothstep(0.0, 0.55, vWorldPos.y), uWorldAo);
+
+                vec3 sunDir = normalize(uSunDir);
+                float ndl = max(dot(n, sunDir), 0.0);
+                // Wrap diffuse slightly so shaded sides retain architectural depth
+                float wrapNdl = max(dot(n, sunDir) * 0.78 + 0.22, 0.0);
+
+                vec3 viewDir = normalize(uCamPos - vWorldPos);
+                vec3 halfDir = normalize(sunDir + viewDir);
+                float shininess = mix(18.0, 48.0, luma);
+                float specStrength = mix(0.10, 0.34, luma);
+                float spec = pow(max(dot(n, halfDir), 0.0), shininess) * specStrength;
+
+                // Grazing Fresnel rim sheen
+                float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 3.5) * 0.16;
+
+                // Dynamic Muzzle-Flash Point Light
+                vec3 toMuzzle = uMuzzlePos - vWorldPos;
+                float mDist = length(toMuzzle);
+                float mAtten = 1.0 / (1.0 + 0.22 * mDist * mDist);
+                float mNdl = max(dot(n, toMuzzle / max(mDist, 0.001)), 0.0);
+                vec3 muzzleLight = uMuzzleColor * (mAtten * (0.35 + 0.65 * mNdl));
+
+                vec3 color = albedo * (hemi * groundAo + uSunColor * (ndl * 0.85 + wrapNdl * 0.15) + muzzleLight)
+                           + uSunColor * spec
+                           + uAmbientSky * fresnel
+                           + uEmissive;
+
+                // Subtle Filmic contrast curve
+                color = color / (color + vec3(0.14)) * 1.12;
 
                 float dist = length(uCamPos - vWorldPos);
                 float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
@@ -1590,6 +1648,9 @@ private class StrikeZoneRenderer(
         uLitSunColorLoc = GLES30.glGetUniformLocation(litProgram, "uSunColor")
         uLitAmbientSkyLoc = GLES30.glGetUniformLocation(litProgram, "uAmbientSky")
         uLitAmbientGroundLoc = GLES30.glGetUniformLocation(litProgram, "uAmbientGround")
+        uLitMuzzlePosLoc = GLES30.glGetUniformLocation(litProgram, "uMuzzlePos")
+        uLitMuzzleColorLoc = GLES30.glGetUniformLocation(litProgram, "uMuzzleColor")
+        uLitWorldAoLoc = GLES30.glGetUniformLocation(litProgram, "uWorldAo")
         GLES30.glUseProgram(litProgram)
         GLES30.glUniform1i(uLitTexLoc, 0)
 

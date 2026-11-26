@@ -24,6 +24,7 @@ import com.example.render.GameGLSurfaceView
 import com.example.ui.screens.GameOverModal
 import com.example.ui.screens.HudLayoutEditor
 import com.example.ui.screens.HudScreen
+import com.example.ui.screens.LoadingScreen
 import com.example.ui.screens.LoadoutScreen
 import com.example.ui.screens.LobbyScreen
 import com.example.ui.screens.MapSelectModal
@@ -103,6 +104,7 @@ private fun StrikeZoneApp(
     val damageFlashCount by engine.damageFlashCount.collectAsState()
     val victoryState by engine.victoryState.collectAsState()
 
+    var loadingComplete by remember { mutableStateOf(false) }
     var showMapModal by remember { mutableStateOf(false) }
     var showModeModal by remember { mutableStateOf(false) }
     var showSettingsModal by remember { mutableStateOf(false) }
@@ -246,6 +248,10 @@ private fun StrikeZoneApp(
                 },
                 onClose = { showSettingsModal = false }
             )
+        }
+
+        if (!loadingComplete) {
+            LoadingScreen(onFinished = { loadingComplete = true })
         }
     }
 }

@@ -3,6 +3,10 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -50,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -153,6 +158,18 @@ fun HudScreen(
         snapshot.adsBlend > 0.78f &&
         !snapshot.isDead
 
+    val currentLookDrag by rememberUpdatedState(onLookDrag)
+    val lowHpPulseTransition = rememberInfiniteTransition(label = "low_hp_pulse")
+    val lowHpPulse by lowHpPulseTransition.animateFloat(
+        initialValue = 0.14f,
+        targetValue = 0.36f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 520),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "low_hp_alpha"
+    )
+
     Box(modifier = Modifier.fillMaxSize()) {
         // 1. Full-screen Multi-Touch Look Region (behind controls)
         Box(
@@ -165,23 +182,23 @@ fun HudScreen(
                             val event = awaitPointerEvent()
                             for (change in event.changes) {
                                 val pid = change.id.value
-                                when {
-                                    change.pressed && !change.previousPressed -> {
+                                if (!change.pressed || change.changedToUpIgnoreConsumed()) {
+                                    lastPos.remove(pid)
+                                } else if (change.pressed && !change.previousPressed) {
+                                    if (!change.isConsumed) {
                                         lastPos[pid] = change.position
                                     }
-                                    change.pressed -> {
-                                        val prev = lastPos[pid]
-                                        if (prev != null && !change.isConsumed) {
-                                            val delta = change.position - prev
-                                            if (delta.x != 0f || delta.y != 0f) {
-                                                onLookDrag(delta.x, delta.y)
-                                                change.consume()
-                                            }
+                                } else if (change.pressed) {
+                                    val prev = lastPos[pid]
+                                    if (prev != null && !change.isConsumed) {
+                                        val delta = change.position - prev
+                                        if (delta.x != 0f || delta.y != 0f) {
+                                            currentLookDrag(delta.x, delta.y)
+                                            change.consume()
                                         }
                                         lastPos[pid] = change.position
-                                    }
-                                    else -> {
-                                        lastPos.remove(pid)
+                                    } else if (prev == null && !change.isConsumed) {
+                                        lastPos[pid] = change.position
                                     }
                                 }
                             }
@@ -254,14 +271,18 @@ fun HudScreen(
             }
         }
 
-        // 5. Damage Flash Vignette
-        if (damageAlpha.value > 0.01f) {
+        // 5. Damage Flash + Low-HP Heartbeat Vignette
+        val vignetteAlpha = maxOf(
+            damageAlpha.value * 0.65f,
+            if (!snapshot.isDead && snapshot.health < 35f) lowHpPulse else 0f
+        )
+        if (vignetteAlpha > 0.01f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.radialGradient(
-                            colors = listOf(Color.Transparent, Color.Red.copy(alpha = damageAlpha.value * 0.65f))
+                            colors = listOf(Color.Transparent, Color.Red.copy(alpha = vignetteAlpha))
                         )
                     )
             )
@@ -462,6 +483,7 @@ fun HudScreen(
                             accent = if (snapshot.isMeleeEquipped) StrikeZoneColors.TeamRed else StrikeZoneColors.Cyan,
                             label = if (snapshot.isMeleeEquipped) "HEAVY" else "ADS",
                             onClick = onToggleAds,
+                            onLookDrag = onLookDrag,
                             testTag = "hud_ads"
                         ) {
                             Icon(Icons.Filled.GpsFixed, contentDescription = "نشانه", tint = Color.White, modifier = Modifier.size(24.dp))
@@ -478,6 +500,7 @@ fun HudScreen(
                         accent = StrikeZoneColors.Gold,
                         label = "JUMP",
                         onClick = onJump,
+                        onLookDrag = onLookDrag,
                         testTag = "hud_jump"
                     ) {
                         Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "پرش", tint = Color.White, modifier = Modifier.size(28.dp))
@@ -493,6 +516,7 @@ fun HudScreen(
                         accent = StrikeZoneColors.GoldOrange,
                         label = if (snapshot.isSliding) "SLIDE" else "CROUCH",
                         onClick = onCrouchSlide,
+                        onLookDrag = onLookDrag,
                         testTag = "hud_crouch"
                     ) {
                         Text("⏷", fontSize = 18.sp, color = Color.White)
@@ -509,6 +533,7 @@ fun HudScreen(
                             accent = StrikeZoneColors.Gold,
                             label = if (snapshot.isReloading) "${(snapshot.reloadProgress * 100).roundToInt()}%" else "RELOAD",
                             onClick = onReload,
+                            onLookDrag = onLookDrag,
                             testTag = "hud_reload"
                         ) {
                             Icon(Icons.Filled.Refresh, contentDescription = "تعویض خشاب", tint = Color.White, modifier = Modifier.size(22.dp))
@@ -526,6 +551,7 @@ fun HudScreen(
                             accent = StrikeZoneColors.HealGreen,
                             label = if (snapshot.isHealing) "${(snapshot.healProgress * 100).roundToInt()}%" else "HEAL x${snapshot.medkitCount}",
                             onClick = onHeal,
+                            onLookDrag = onLookDrag,
                             testTag = "hud_heal"
                         ) {
                             Icon(Icons.Filled.LocalHospital, contentDescription = "درمان", tint = StrikeZoneColors.HealGreen, modifier = Modifier.size(24.dp))
@@ -536,6 +562,8 @@ fun HudScreen(
                 // INTERACT Button (shown near supply crate or ground loot)
                 snapshot.nearbyInteractPrompt?.let { prompt ->
                     val interP = hudLayout[HudControlId.INTERACT] ?: GameConstants.DEFAULT_HUD_LAYOUT.getValue(HudControlId.INTERACT)
+                    val currentInteract by rememberUpdatedState(onInteract)
+                    val currentInterLook by rememberUpdatedState(onLookDrag)
                     PlacedHudControl(maxW, maxH, interP, 230.dp, 52.dp) {
                         Row(
                             modifier = Modifier
@@ -543,7 +571,25 @@ fun HudScreen(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0xEB101B2D))
                                 .border(1.5.dp, StrikeZoneColors.Gold, RoundedCornerShape(10.dp))
-                                .clickable(onClick = onInteract)
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        down.consume()
+                                        currentInteract()
+                                        var prev = down.position
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val ch = event.changes.firstOrNull { it.id == down.id }
+                                            if (ch == null || !ch.pressed || ch.changedToUpIgnoreConsumed()) break
+                                            ch.consume()
+                                            val d = ch.position - prev
+                                            if (d.x != 0f || d.y != 0f) {
+                                                currentInterLook(d.x, d.y)
+                                            }
+                                            prev = ch.position
+                                        }
+                                    }
+                                }
                                 .padding(horizontal = 12.dp)
                                 .testTag("hud_interact"),
                             verticalAlignment = Alignment.CenterVertically,
@@ -641,6 +687,7 @@ private fun VirtualMoveJoystick(
     var knobX by remember { mutableFloatStateOf(0f) }
     var knobY by remember { mutableFloatStateOf(0f) }
     var sprinting by remember { mutableStateOf(false) }
+    val currentOnMove by rememberUpdatedState(onMove)
 
     Box(
         modifier = modifier
@@ -664,14 +711,14 @@ private fun VirtualMoveJoystick(
                         val nx = (dx / maxRadius).coerceIn(-1f, 1f)
                         val ny = (dy / maxRadius).coerceIn(-1f, 1f)
                         sprinting = ny < -0.75f
-                        onMove(nx, ny)
+                        currentOnMove(nx, ny)
                     }
                     updateFromPos(down.position)
 
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null || !change.pressed || event.type == PointerEventType.Release) {
+                        if (change == null || !change.pressed || change.changedToUpIgnoreConsumed()) {
                             break
                         }
                         change.consume()
@@ -680,7 +727,7 @@ private fun VirtualMoveJoystick(
                     knobX = 0f
                     knobY = 0f
                     sprinting = false
-                    onMove(0f, 0f)
+                    currentOnMove(0f, 0f)
                 }
             },
         contentAlignment = Alignment.Center
@@ -717,6 +764,8 @@ private fun FireActionButton(
     modifier: Modifier = Modifier
 ) {
     var pressed by remember { mutableStateOf(false) }
+    val currentFireChanged by rememberUpdatedState(onFireChanged)
+    val currentLookDrag by rememberUpdatedState(onLookDrag)
 
     Box(
         modifier = modifier
@@ -729,21 +778,21 @@ private fun FireActionButton(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
                     pressed = true
-                    onFireChanged(true)
+                    currentFireChanged(true)
                     var prev = down.position
                     while (true) {
                         val event = awaitPointerEvent()
                         val ch = event.changes.firstOrNull { it.id == down.id }
-                        if (ch == null || !ch.pressed || event.type == PointerEventType.Release) break
+                        if (ch == null || !ch.pressed || ch.changedToUpIgnoreConsumed()) break
                         ch.consume()
                         val d = ch.position - prev
                         if (d.x != 0f || d.y != 0f) {
-                            onLookDrag(d.x, d.y)
+                            currentLookDrag(d.x, d.y)
                         }
                         prev = ch.position
                     }
                     pressed = false
-                    onFireChanged(false)
+                    currentFireChanged(false)
                 }
             },
         contentAlignment = Alignment.Center
@@ -774,16 +823,48 @@ private fun TacticalCircleButton(
     accent: Color,
     label: String,
     onClick: () -> Unit,
+    onLookDrag: (Float, Float) -> Unit,
     testTag: String,
     icon: @Composable () -> Unit
 ) {
+    var pressed by remember { mutableStateOf(false) }
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLookDrag by rememberUpdatedState(onLookDrag)
+
     Box(
         modifier = Modifier
             .size(size)
+            .scale(if (pressed) 0.92f else 1f)
             .clip(CircleShape)
-            .background(if (active) accent.copy(alpha = 0.42f) else Color(0x9E0D1420))
-            .border(1.8.dp, if (active) accent else Color(0x44FFFFFF), CircleShape)
-            .clickable(onClick = onClick)
+            .background(
+                when {
+                    pressed -> accent.copy(alpha = 0.62f)
+                    active -> accent.copy(alpha = 0.42f)
+                    else -> Color(0x9E0D1420)
+                }
+            )
+            .border(1.8.dp, if (active || pressed) accent else Color(0x44FFFFFF), CircleShape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    pressed = true
+                    currentOnClick()
+                    var prev = down.position
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val ch = event.changes.firstOrNull { it.id == down.id }
+                        if (ch == null || !ch.pressed || ch.changedToUpIgnoreConsumed()) break
+                        ch.consume()
+                        val d = ch.position - prev
+                        if (d.x != 0f || d.y != 0f) {
+                            currentOnLookDrag(d.x, d.y)
+                        }
+                        prev = ch.position
+                    }
+                    pressed = false
+                }
+            }
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
@@ -814,29 +895,39 @@ private fun BottomWeaponAndHealthDock(
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        // HP Bar + Current Weapon Ammo Readout
+        // HP + Stamina Bar + Current Weapon Ammo Readout
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
+            Column(
                 modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(
-                    text = "${snapshot.health.roundToInt()}",
-                    fontFamily = OrbitronFontFamily,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp,
-                    color = if (snapshot.health < 35f) StrikeZoneColors.TeamRed else StrikeZoneColors.HealGreen
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "${snapshot.health.roundToInt()}",
+                        fontFamily = OrbitronFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                        color = if (snapshot.health < 35f) StrikeZoneColors.TeamRed else StrikeZoneColors.HealGreen
+                    )
+                    LinearProgressIndicator(
+                        progress = { (snapshot.health / snapshot.maxHealth).coerceIn(0f, 1f) },
+                        modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp)),
+                        color = if (snapshot.health < 35f) StrikeZoneColors.TeamRed else StrikeZoneColors.HealGreen,
+                        trackColor = Color(0x26FFFFFF)
+                    )
+                }
                 LinearProgressIndicator(
-                    progress = { (snapshot.health / snapshot.maxHealth).coerceIn(0f, 1f) },
-                    modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(4.dp)),
-                    color = if (snapshot.health < 35f) StrikeZoneColors.TeamRed else StrikeZoneColors.HealGreen,
-                    trackColor = Color(0x26FFFFFF)
+                    progress = { snapshot.stamina.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                    color = if (snapshot.stamina < 0.25f) StrikeZoneColors.GoldOrange else StrikeZoneColors.Cyan,
+                    trackColor = Color(0x18FFFFFF)
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))

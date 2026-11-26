@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,13 +37,19 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -235,100 +242,231 @@ fun SettingsModal(
     onOpenHudEditor: () -> Unit,
     onClose: () -> Unit
 ) {
+    var selectedTab by remember { mutableStateOf(0) } // 0 = Settings, 1 = About
+
     ModalScrim(onDismiss = onClose, maxWidthDp = 620) {
-        ModalHeader("SETTINGS", "تنظیمات گرافیک و کنترل", onClose, "settings_modal_close")
+        ModalHeader(
+            titleEn = if (selectedTab == 0) "SETTINGS" else "ABOUT GAME",
+            titleFa = if (selectedTab == 0) "تنظیمات گرافیک و کنترل" else "درباره بازی و سازنده",
+            onClose = onClose,
+            closeTag = "settings_modal_close"
+        )
+
+        // Two-tab header: Settings | About
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF0A101A))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (selectedTab == 0) Color(0x33F5B82E) else Color.Transparent)
+                    .border(
+                        width = if (selectedTab == 0) 1.dp else 0.dp,
+                        color = if (selectedTab == 0) StrikeZoneColors.Gold else Color.Transparent,
+                        shape = RoundedCornerShape(6.dp)
+                    )
+                    .clickable { selectedTab = 0 }
+                    .testTag("settings_tab_general"),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Filled.Tune,
+                    contentDescription = "تنظیمات",
+                    tint = if (selectedTab == 0) StrikeZoneColors.Gold else StrikeZoneColors.TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(
+                    text = "تنظیمات / SETTINGS",
+                    fontFamily = VazirmatnFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = if (selectedTab == 0) StrikeZoneColors.Gold else StrikeZoneColors.TextSecondary
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (selectedTab == 1) Color(0x3338BDF8) else Color.Transparent)
+                    .border(
+                        width = if (selectedTab == 1) 1.dp else 0.dp,
+                        color = if (selectedTab == 1) StrikeZoneColors.Cyan else Color.Transparent,
+                        shape = RoundedCornerShape(6.dp)
+                    )
+                    .clickable { selectedTab = 1 }
+                    .testTag("settings_tab_about"),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Filled.Info,
+                    contentDescription = "درباره بازی",
+                    tint = if (selectedTab == 1) StrikeZoneColors.Cyan else StrikeZoneColors.TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.size(6.dp))
+                Text(
+                    text = "درباره / ABOUT",
+                    fontFamily = VazirmatnFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = if (selectedTab == 1) StrikeZoneColors.Cyan else StrikeZoneColors.TextSecondary
+                )
+            }
+        }
+
         Column(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("کیفیت گرافیک (GRAPHICS QUALITY)", fontFamily = VazirmatnFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = StrikeZoneColors.Gold)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GameConstants.GRAPHICS_PRESETS.forEach { (preset, labelFa, _) ->
-                    val active = settings.graphicsQuality == preset
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) Color(0x33F5B82E) else Color(0xFF131C2B))
-                            .border(1.dp, if (active) StrikeZoneColors.Gold else StrikeZoneColors.PanelBorder, RoundedCornerShape(8.dp))
-                            .clickable { onUpdateSettings(preset, null, null, null, null) }
-                            .testTag("gfx_${preset.id}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(labelFa, fontFamily = VazirmatnFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = if (active) StrikeZoneColors.Gold else StrikeZoneColors.TextPrimary)
+            if (selectedTab == 0) {
+                Text("کیفیت گرافیک (GRAPHICS QUALITY)", fontFamily = VazirmatnFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = StrikeZoneColors.Gold)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GameConstants.GRAPHICS_PRESETS.forEach { (preset, labelFa, _) ->
+                        val active = settings.graphicsQuality == preset
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) Color(0x33F5B82E) else Color(0xFF131C2B))
+                                .border(1.dp, if (active) StrikeZoneColors.Gold else StrikeZoneColors.PanelBorder, RoundedCornerShape(8.dp))
+                                .clickable { onUpdateSettings(preset, null, null, null, null) }
+                                .testTag("gfx_${preset.id}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(labelFa, fontFamily = VazirmatnFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = if (active) StrikeZoneColors.Gold else StrikeZoneColors.TextPrimary)
+                        }
                     }
                 }
-            }
 
-            Text("حداکثر نرخ فریم (TARGET FPS)", fontFamily = VazirmatnFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = StrikeZoneColors.Cyan)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GameConstants.FPS_OPTIONS.forEach { fps ->
-                    val active = settings.targetFps == fps
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) Color(0x3338BDF8) else Color(0xFF131C2B))
-                            .border(1.dp, if (active) StrikeZoneColors.Cyan else StrikeZoneColors.PanelBorder, RoundedCornerShape(8.dp))
-                            .clickable { onUpdateSettings(null, fps, null, null, null) }
-                            .testTag("fps_$fps"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("$fps FPS", fontFamily = RajdhaniFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (active) StrikeZoneColors.Cyan else StrikeZoneColors.TextPrimary)
+                Text("حداکثر نرخ فریم (TARGET FPS)", fontFamily = VazirmatnFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = StrikeZoneColors.Cyan)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GameConstants.FPS_OPTIONS.forEach { fps ->
+                        val active = settings.targetFps == fps
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) Color(0x3338BDF8) else Color(0xFF131C2B))
+                                .border(1.dp, if (active) StrikeZoneColors.Cyan else StrikeZoneColors.PanelBorder, RoundedCornerShape(8.dp))
+                                .clickable { onUpdateSettings(null, fps, null, null, null) }
+                                .testTag("fps_$fps"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("$fps FPS", fontFamily = RajdhaniFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = if (active) StrikeZoneColors.Cyan else StrikeZoneColors.TextPrimary)
+                        }
                     }
                 }
-            }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("حساسیت دوربین (SENSITIVITY)", fontFamily = VazirmatnFontFamily, fontSize = 12.sp, color = StrikeZoneColors.TextPrimary)
-                Text("${(settings.sensitivity * 10f).roundToInt() / 10f}", fontFamily = OrbitronFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = StrikeZoneColors.Gold)
-            }
-            Slider(
-                value = settings.sensitivity,
-                onValueChange = { onUpdateSettings(null, null, it, null, null) },
-                valueRange = 1f..10f,
-                colors = SliderDefaults.colors(thumbColor = StrikeZoneColors.Gold, activeTrackColor = StrikeZoneColors.Gold),
-                modifier = Modifier.testTag("settings_sensitivity_slider")
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF131C2B))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("نشانه خودکار هنگام شلیک (Auto-ADS)", fontFamily = VazirmatnFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = StrikeZoneColors.TextPrimary)
-                    Text("با زدن دکمه شلیک به صورت خودکار نشانه بگیرد", fontFamily = VazirmatnFontFamily, fontSize = 10.sp, color = StrikeZoneColors.TextSecondary)
-                }
-                Switch(
-                    checked = settings.autoAdsOnFire,
-                    onCheckedChange = { onUpdateSettings(null, null, null, null, it) },
-                    colors = SwitchDefaults.colors(checkedThumbColor = StrikeZoneColors.Gold, checkedTrackColor = Color(0x55F5B82E)),
-                    modifier = Modifier.testTag("settings_autoads_switch")
-                )
-            }
-
-            if (showHudEditorOption) {
-                OutlinedButton(
-                    onClick = onOpenHudEditor,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_open_hud_editor")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.Tune, contentDescription = "شخصی‌سازی دکمه‌ها", tint = StrikeZoneColors.Cyan)
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Text("تنظیم جایگاه و اندازه دکمه‌های لمسی (HUD)", fontFamily = VazirmatnFontFamily, fontWeight = FontWeight.Bold, color = StrikeZoneColors.Cyan)
+                    Text("حساسیت دوربین (SENSITIVITY)", fontFamily = VazirmatnFontFamily, fontSize = 12.sp, color = StrikeZoneColors.TextPrimary)
+                    Text("${(settings.sensitivity * 10f).roundToInt() / 10f}", fontFamily = OrbitronFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = StrikeZoneColors.Gold)
                 }
+                Slider(
+                    value = settings.sensitivity,
+                    onValueChange = { onUpdateSettings(null, null, it, null, null) },
+                    valueRange = 1f..10f,
+                    colors = SliderDefaults.colors(thumbColor = StrikeZoneColors.Gold, activeTrackColor = StrikeZoneColors.Gold),
+                    modifier = Modifier.testTag("settings_sensitivity_slider")
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF131C2B))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("نشانه خودکار هنگام شلیک (Auto-ADS)", fontFamily = VazirmatnFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = StrikeZoneColors.TextPrimary)
+                        Text("با زدن دکمه شلیک به صورت خودکار نشانه بگیرد", fontFamily = VazirmatnFontFamily, fontSize = 10.sp, color = StrikeZoneColors.TextSecondary)
+                    }
+                    Switch(
+                        checked = settings.autoAdsOnFire,
+                        onCheckedChange = { onUpdateSettings(null, null, null, null, it) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = StrikeZoneColors.Gold, checkedTrackColor = Color(0x55F5B82E)),
+                        modifier = Modifier.testTag("settings_autoads_switch")
+                    )
+                }
+
+                if (showHudEditorOption) {
+                    OutlinedButton(
+                        onClick = onOpenHudEditor,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_open_hud_editor")
+                    ) {
+                        Icon(Icons.Filled.Tune, contentDescription = "شخصی‌سازی دکمه‌ها", tint = StrikeZoneColors.Cyan)
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text("تنظیم جایگاه و اندازه دکمه‌های لمسی (HUD)", fontFamily = VazirmatnFontFamily, fontWeight = FontWeight.Bold, color = StrikeZoneColors.Cyan)
+                    }
+                }
+            } else {
+                // ABOUT TAB ("درباره")
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(Color(0xFF132033), Color(0xFF0E1624))
+                            )
+                        )
+                        .border(1.5.dp, StrikeZoneColors.Gold, RoundedCornerShape(10.dp))
+                        .padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "STRIKEZONE: TACTICAL OPS 3D",
+                        fontFamily = OrbitronFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 16.sp,
+                        color = StrikeZoneColors.Gold,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "این بازی ساخته شده توسط رضا زنده دل است",
+                        fontFamily = VazirmatnFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                        color = StrikeZoneColors.Cyan,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Created & Engineered by Reza Zendedel",
+                        fontFamily = RajdhaniFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = StrikeZoneColors.TextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                AboutInfoRow("نسخه بازی (Version)", "v1.0.0 Pro Tactical Edition", StrikeZoneColors.Gold)
+                AboutInfoRow("موتور گرافیکی", "OpenGL ES 3.0 + سایه‌زنی سه‌بعدی و نورپردازی لحظه‌ای شلیک", StrikeZoneColors.Cyan)
+                AboutInfoRow("سیستم صوتی", "موتور صدای اختصاصی ۲۲ کیلوهرتز (صدای شلیک، پرش، فرود، نفس‌نفس و ضربان قلب)", StrikeZoneColors.HealGreen)
+                AboutInfoRow("کنترل حرفه‌ای", "پشتیبانی کامل از چندلمسی هم‌زمان (Multi-Touch Pro FPS) برای چرخش دوربین حین جامپ، اسلاید و شلیک", StrikeZoneColors.GoldOrange)
+                AboutInfoRow("محتوای نبرد", "نقشه‌های Nuketown و Cargo • اسلحه‌های M4A1، AK-47، MP5، AWP، شاتگان و سلاح‌های میتیک", StrikeZoneColors.TextPrimary)
             }
 
             Button(
@@ -339,6 +477,33 @@ fun SettingsModal(
                 Text(stringResource(R.string.action_done), fontFamily = VazirmatnFontFamily, fontWeight = FontWeight.Bold)
             }
         }
+    }
+}
+
+@Composable
+private fun AboutInfoRow(title: String, value: String, accent: Color) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF121B29))
+            .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = title,
+            fontFamily = VazirmatnFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            color = accent
+        )
+        Text(
+            text = value,
+            fontFamily = VazirmatnFontFamily,
+            fontSize = 12.sp,
+            color = StrikeZoneColors.TextPrimary
+        )
     }
 }
 

@@ -180,10 +180,17 @@ class SoundEngine {
         }
         soundCache["hurt"] = synthHurt()
         soundCache["step_0"] = synthFootstep(false, 0)
-        soundCache["step_1"] = synthFootstep(true, 1)
-        soundCache["land"] = synthLand()
+        soundCache["step_1"] = synthFootstep(false, 1)
+        soundCache["step_sprint_0"] = synthFootstep(true, 0)
+        soundCache["step_sprint_1"] = synthFootstep(true, 1)
+        soundCache["land"] = synthLand(heavy = false)
+        soundCache["land_heavy"] = synthLand(heavy = true)
         soundCache["slide"] = synthSlide()
         soundCache["jump"] = synthJump()
+        soundCache["breath_light"] = synthBreath(heavy = false)
+        soundCache["breath_heavy"] = synthBreath(heavy = true)
+        soundCache["heartbeat"] = synthHeartbeat()
+        soundCache["casing"] = synthCasingClink()
         soundCache["crystal"] = synthCrystalShatter()
         soundCache["death"] = synthDeathGroan()
         soundCache["ui"] = synthUiClick()
@@ -210,10 +217,10 @@ class SoundEngine {
     fun playReload(durationSec: Float) {
         val key = "reload"
         if (!soundCache.containsKey(key)) soundCache[key] = synthReload(durationSec)
-        playBuffer(key, 0.75f)
+        playBuffer(key, 0.78f)
     }
 
-    fun playWeaponEquip() = playBuffer("equip", 0.7f)
+    fun playWeaponEquip() = playBuffer("equip", 0.72f)
     fun playEmptyClick() = playBuffer("empty", 0.7f)
     fun playHitmarker(headshot: Boolean, killed: Boolean) =
         playBuffer("hm_${if (headshot) 1 else 0}_${if (killed) 1 else 0}", 0.85f)
@@ -227,16 +234,25 @@ class SoundEngine {
     fun playMeleeHit(meleeId: MeleeId, hitType: String) =
         playBuffer("mhit_${meleeId.id}_$hitType", 0.85f)
 
-    fun playHurt() = playBuffer("hurt", 0.78f)
+    fun playHurt() = playBuffer("hurt", 0.82f)
 
     fun playFootstep(sprinting: Boolean) {
         stepParity = 1 - stepParity
-        playBuffer("step_${if (sprinting) 1 else 0}", if (sprinting) 0.52f else 0.35f)
+        val key = if (sprinting) "step_sprint_$stepParity" else "step_$stepParity"
+        playBuffer(key, if (sprinting) 0.56f else 0.38f)
     }
 
-    fun playLandImpact() = playBuffer("land", 0.7f)
-    fun playSlide() = playBuffer("slide", 0.65f)
-    fun playJumpTakeoff() = playBuffer("jump", 0.65f)
+    fun playLandImpact(impactSpeed: Float = 7f) {
+        val heavy = impactSpeed > 9.5f
+        playBuffer(if (heavy) "land_heavy" else "land", if (heavy) 0.86f else 0.72f)
+    }
+
+    fun playSlide() = playBuffer("slide", 0.72f)
+    fun playJumpTakeoff() = playBuffer("jump", 0.78f)
+    fun playPlayerBreath(heavy: Boolean, volume: Float = 0.52f) =
+        playBuffer(if (heavy) "breath_heavy" else "breath_light", volume)
+    fun playLowHpHeartbeat(volume: Float = 0.65f) = playBuffer("heartbeat", volume)
+    fun playCasingClink() = playBuffer("casing", 0.24f)
     fun playCrystalShatter() = playBuffer("crystal", 0.88f)
 
     fun playDeathGroan(distance: Float = 0f) {
@@ -294,7 +310,9 @@ class SoundEngine {
         cutoff0: Float,
         cutoff1: Float,
         amp: Float,
-        highpass: Boolean = false
+        highpass: Boolean = false,
+        decayRate: Float = 4.8f,
+        attackFrac: Float = 0.04f
     ) {
         val startIdx = (startSec * SAMPLE_RATE).toInt().coerceAtLeast(0)
         val len = (durSec * SAMPLE_RATE).toInt().coerceAtLeast(1)
@@ -317,63 +335,66 @@ class SoundEngine {
                 lp += alpha * (white - lp)
                 lp
             }
-            val env = exp(-4.8f * t)
+            val attack = if (attackFrac > 0f && t < attackFrac) t / attackFrac else 1f
+            val env = attack * exp(-decayRate * max(0f, t - attackFrac))
             buf[i] += filtered * amp * env
         }
     }
 
     private fun synthShot(w: WeaponId, isLocal: Boolean): FloatArray {
         val dur = when (w) {
-            WeaponId.AWP -> 0.62f
-            WeaponId.SHOTGUN -> 0.50f
-            else -> 0.24f
+            WeaponId.AWP -> 0.72f
+            WeaponId.SHOTGUN -> 0.56f
+            else -> 0.30f
         }
         val buf = makeBuf(dur)
         when (w) {
             WeaponId.M4A1 -> {
-                addTone(buf, 0f, 0.11f, 170f, 48f, 0.55f, 1)
-                addFilteredNoise(buf, 0f, 0.17f, 1650f, 420f, 0.65f)
-                addTone(buf, 0.015f, 0.03f, 920f, 240f, 0.14f, 3)
+                addTone(buf, 0f, 0.12f, 185f, 44f, 0.62f, 1)
+                addFilteredNoise(buf, 0f, 0.18f, 2200f, 380f, 0.72f, decayRate = 5.4f)
+                addFilteredNoise(buf, 0.04f, 0.24f, 900f, 240f, 0.24f, decayRate = 3.2f) // echo tail
+                addTone(buf, 0.014f, 0.03f, 960f, 260f, 0.18f, 3)
             }
             WeaponId.AK47 -> {
-                addTone(buf, 0f, 0.14f, 155f, 38f, 0.68f, 2)
-                addFilteredNoise(buf, 0f, 0.19f, 1280f, 320f, 0.75f)
-                addTone(buf, 0.022f, 0.035f, 680f, 300f, 0.14f, 3)
+                addTone(buf, 0f, 0.16f, 165f, 36f, 0.76f, 2)
+                addFilteredNoise(buf, 0f, 0.21f, 1480f, 300f, 0.80f, decayRate = 4.6f)
+                addFilteredNoise(buf, 0.05f, 0.24f, 820f, 210f, 0.26f, decayRate = 3.0f)
+                addTone(buf, 0.02f, 0.036f, 720f, 310f, 0.18f, 3)
             }
             WeaponId.AK47_MYTHIC -> {
-                addTone(buf, 0f, 0.16f, 165f, 34f, 0.72f, 2)
-                addTone(buf, 0f, 0.13f, 1850f, 480f, 0.28f, 1)
-                addTone(buf, 0.01f, 0.18f, 2640f, 1480f, 0.15f, 0)
-                addFilteredNoise(buf, 0f, 0.20f, 1680f, 360f, 0.74f)
+                addTone(buf, 0f, 0.18f, 175f, 32f, 0.78f, 2)
+                addTone(buf, 0f, 0.14f, 1950f, 460f, 0.30f, 1)
+                addTone(buf, 0.01f, 0.20f, 2640f, 1480f, 0.16f, 0)
+                addFilteredNoise(buf, 0f, 0.22f, 1850f, 360f, 0.78f)
             }
             WeaponId.SHOTGUN -> {
-                addTone(buf, 0f, 0.28f, 125f, 26f, 0.92f, 0)
-                addFilteredNoise(buf, 0f, 0.38f, 3200f, 240f, 0.92f)
+                addTone(buf, 0f, 0.30f, 130f, 24f, 0.96f, 0)
+                addFilteredNoise(buf, 0f, 0.42f, 3400f, 220f, 0.96f, decayRate = 3.6f)
                 if (isLocal) {
-                    addTone(buf, 0.30f, 0.04f, 620f, 280f, 0.20f, 3)
-                    addTone(buf, 0.41f, 0.04f, 880f, 400f, 0.22f, 3)
+                    addTone(buf, 0.32f, 0.045f, 640f, 270f, 0.24f, 3)
+                    addTone(buf, 0.43f, 0.045f, 910f, 390f, 0.26f, 3)
                 }
             }
             WeaponId.DEAGLE -> {
-                addTone(buf, 0f, 0.17f, 245f, 42f, 0.78f, 1)
-                addFilteredNoise(buf, 0f, 0.24f, 2600f, 480f, 0.85f)
-                addTone(buf, 0.025f, 0.035f, 1450f, 650f, 0.18f, 3)
+                addTone(buf, 0f, 0.19f, 255f, 40f, 0.84f, 1)
+                addFilteredNoise(buf, 0f, 0.26f, 2800f, 440f, 0.88f)
+                addTone(buf, 0.024f, 0.038f, 1520f, 620f, 0.22f, 3)
             }
             WeaponId.AWP -> {
-                addTone(buf, 0f, 0.34f, 135f, 28f, 0.92f, 0)
-                addFilteredNoise(buf, 0f, 0.56f, 3800f, 260f, 0.88f)
+                addTone(buf, 0f, 0.38f, 145f, 26f, 0.96f, 0)
+                addFilteredNoise(buf, 0f, 0.65f, 4200f, 240f, 0.92f, decayRate = 3.2f)
                 if (isLocal) {
-                    addTone(buf, 0.34f, 0.04f, 1100f, 480f, 0.16f, 3)
-                    addTone(buf, 0.46f, 0.04f, 820f, 360f, 0.18f, 3)
+                    addTone(buf, 0.36f, 0.045f, 1140f, 480f, 0.20f, 3)
+                    addTone(buf, 0.49f, 0.045f, 840f, 350f, 0.22f, 3)
                 }
             }
             WeaponId.P90 -> {
-                addTone(buf, 0f, 0.055f, 280f, 88f, 0.38f, 1)
-                addFilteredNoise(buf, 0f, 0.075f, 2950f, 920f, 0.45f)
+                addTone(buf, 0f, 0.06f, 290f, 86f, 0.42f, 1)
+                addFilteredNoise(buf, 0f, 0.09f, 3100f, 880f, 0.50f)
             }
             WeaponId.MP5 -> {
-                addTone(buf, 0f, 0.07f, 230f, 75f, 0.42f, 1)
-                addFilteredNoise(buf, 0f, 0.085f, 2400f, 700f, 0.46f)
+                addTone(buf, 0f, 0.075f, 235f, 72f, 0.46f, 1)
+                addFilteredNoise(buf, 0f, 0.10f, 2500f, 680f, 0.50f)
             }
         }
         return buf
@@ -387,35 +408,35 @@ class SoundEngine {
 
     private fun synthReload(durSec: Float): FloatArray {
         val buf = makeBuf(durSec)
-        addTone(buf, 0.14f, 0.04f, 760f, 340f, 0.22f, 3)
-        addTone(buf, durSec * 0.34f, 0.04f, 480f, 220f, 0.16f, 3)
-        addTone(buf, durSec * 0.64f, 0.045f, 340f, 150f, 0.32f, 3)
-        addTone(buf, durSec * 0.77f, 0.04f, 1120f, 500f, 0.22f, 3)
-        addTone(buf, durSec * 0.85f, 0.04f, 1380f, 620f, 0.28f, 3)
+        addTone(buf, 0.14f, 0.04f, 760f, 340f, 0.24f, 3)
+        addTone(buf, durSec * 0.34f, 0.04f, 480f, 220f, 0.18f, 3)
+        addTone(buf, durSec * 0.64f, 0.045f, 340f, 150f, 0.34f, 3)
+        addTone(buf, durSec * 0.77f, 0.04f, 1120f, 500f, 0.24f, 3)
+        addTone(buf, durSec * 0.85f, 0.04f, 1380f, 620f, 0.30f, 3)
         return buf
     }
 
     private fun synthEquip(): FloatArray {
         val buf = makeBuf(0.36f)
-        addFilteredNoise(buf, 0f, 0.20f, 900f, 420f, 0.18f)
-        addTone(buf, 0.18f, 0.04f, 960f, 430f, 0.20f, 3)
-        addTone(buf, 0.29f, 0.04f, 1320f, 590f, 0.24f, 3)
+        addFilteredNoise(buf, 0f, 0.20f, 900f, 420f, 0.22f)
+        addTone(buf, 0.18f, 0.04f, 960f, 430f, 0.22f, 3)
+        addTone(buf, 0.29f, 0.04f, 1320f, 590f, 0.26f, 3)
         return buf
     }
 
     private fun synthHitmarker(headshot: Boolean, killed: Boolean): FloatArray {
         val buf = makeBuf(0.24f)
-        addTone(buf, 0f, 0.055f, if (headshot) 2100f else 1450f, if (headshot) 1100f else 720f, 0.34f, 0)
-        if (headshot) addTone(buf, 0f, 0.14f, 2900f, 2400f, 0.24f, 1)
-        if (killed) addTone(buf, 0.02f, 0.18f, 160f, 55f, 0.40f, 0)
+        addTone(buf, 0f, 0.055f, if (headshot) 2100f else 1450f, if (headshot) 1100f else 720f, 0.36f, 0)
+        if (headshot) addTone(buf, 0f, 0.14f, 2900f, 2400f, 0.26f, 1)
+        if (killed) addTone(buf, 0.02f, 0.18f, 160f, 55f, 0.42f, 0)
         return buf
     }
 
     private fun synthBodyImpact(headshot: Boolean): FloatArray {
         val buf = makeBuf(0.12f)
-        addTone(buf, 0f, 0.085f, if (headshot) 195f else 148f, 42f, 0.62f, 1)
-        addFilteredNoise(buf, 0f, 0.095f, if (headshot) 1350f else 880f, 240f, 0.72f)
-        if (headshot) addFilteredNoise(buf, 0f, 0.085f, 2750f, 1900f, 0.60f, highpass = true)
+        addTone(buf, 0f, 0.085f, if (headshot) 195f else 148f, 42f, 0.64f, 1)
+        addFilteredNoise(buf, 0f, 0.095f, if (headshot) 1350f else 880f, 240f, 0.74f)
+        if (headshot) addFilteredNoise(buf, 0f, 0.085f, 2750f, 1900f, 0.62f, highpass = true)
         return buf
     }
 
@@ -432,7 +453,7 @@ class SoundEngine {
             MeleeId.KATANA -> 520f
             MeleeId.KNIFE -> 640f
         }
-        addFilteredNoise(buf, 0f, dur, f0, f1, if (heavy) 0.55f else 0.40f)
+        addFilteredNoise(buf, 0f, dur, f0, f1, if (heavy) 0.58f else 0.42f)
         return buf
     }
 
@@ -444,47 +465,98 @@ class SoundEngine {
                 MeleeId.KATANA -> 1780f
                 MeleeId.KNIFE -> 1420f
             }
-            addTone(buf, 0f, 0.045f, freq, freq * 0.45f, 0.34f, 3)
-            addTone(buf, 0.015f, 0.045f, freq * 1.45f, freq * 0.65f, 0.20f, 3)
+            addTone(buf, 0f, 0.045f, freq, freq * 0.45f, 0.36f, 3)
+            addTone(buf, 0.015f, 0.045f, freq * 1.45f, freq * 0.65f, 0.22f, 3)
             return buf
         }
         addTone(buf, 0f, if (m == MeleeId.WRENCH) 0.18f else 0.11f, if (m == MeleeId.WRENCH) 140f else 185f, 34f, 0.80f, 1)
         addFilteredNoise(buf, 0f, 0.13f, if (m == MeleeId.WRENCH) 680f else 2100f, if (m == MeleeId.WRENCH) 190f else 580f, 0.72f)
         if (hitType == "head" || m == MeleeId.WRENCH) {
-            addTone(buf, 0f, 0.04f, if (hitType == "head") 1950f else 620f, 320f, 0.26f, 3)
+            addTone(buf, 0f, 0.04f, if (hitType == "head") 1950f else 620f, 320f, 0.28f, 3)
         }
         return buf
     }
 
     private fun synthHurt(): FloatArray {
-        val buf = makeBuf(0.13f)
-        addFilteredNoise(buf, 0f, 0.12f, 520f, 220f, 0.40f)
+        val buf = makeBuf(0.18f)
+        addTone(buf, 0f, 0.14f, 165f, 75f, 0.34f, 1)
+        addFilteredNoise(buf, 0f, 0.16f, 720f, 240f, 0.52f)
         return buf
     }
 
     private fun synthFootstep(sprinting: Boolean, parity: Int): FloatArray {
-        val buf = makeBuf(0.095f)
-        addFilteredNoise(buf, 0f, 0.085f, if (parity == 0) 360f else 300f, 180f, if (sprinting) 0.26f else 0.16f)
+        val buf = makeBuf(0.12f)
+        // Boot sole thud + grit crunch + subtle vest rustle
+        addTone(buf, 0f, 0.065f, if (parity == 0) 98f else 88f, 38f, if (sprinting) 0.34f else 0.20f, 0)
+        addFilteredNoise(buf, 0f, 0.09f, if (parity == 0) 560f else 480f, 180f, if (sprinting) 0.36f else 0.22f)
+        if (sprinting) {
+            addFilteredNoise(buf, 0.02f, 0.08f, 1600f, 900f, 0.14f, highpass = true)
+        }
         return buf
     }
 
-    private fun synthLand(): FloatArray {
-        val buf = makeBuf(0.17f)
-        addTone(buf, 0f, 0.15f, 95f, 38f, 0.30f, 0)
-        addFilteredNoise(buf, 0f, 0.12f, 320f, 150f, 0.26f)
+    private fun synthLand(heavy: Boolean): FloatArray {
+        val buf = makeBuf(if (heavy) 0.28f else 0.21f)
+        // Heavy double boot impact + body compression + tactical gear rattle
+        addTone(buf, 0f, 0.19f, if (heavy) 115f else 98f, 30f, if (heavy) 0.62f else 0.44f, 0)
+        addTone(buf, 0.028f, 0.12f, 82f, 28f, if (heavy) 0.40f else 0.26f, 1)
+        addFilteredNoise(buf, 0f, 0.17f, 640f, 160f, if (heavy) 0.48f else 0.34f)
+        addFilteredNoise(buf, 0.015f, 0.14f, 1550f, 820f, if (heavy) 0.22f else 0.14f, highpass = true)
+        if (heavy) {
+            // Sharp exertion grunt on hard landing
+            addTone(buf, 0.01f, 0.15f, 145f, 88f, 0.26f, 2)
+        }
         return buf
     }
 
     private fun synthSlide(): FloatArray {
-        val buf = makeBuf(0.48f)
-        addFilteredNoise(buf, 0f, 0.45f, 1100f, 320f, 0.32f)
+        val buf = makeBuf(0.56f)
+        addTone(buf, 0f, 0.14f, 130f, 52f, 0.28f, 0)
+        addFilteredNoise(buf, 0f, 0.52f, 1650f, 340f, 0.44f, decayRate = 3.2f, attackFrac = 0.06f)
+        addFilteredNoise(buf, 0.02f, 0.42f, 2600f, 1150f, 0.20f, highpass = true, decayRate = 3.6f)
         return buf
     }
 
     private fun synthJump(): FloatArray {
-        val buf = makeBuf(0.14f)
-        addTone(buf, 0f, 0.10f, 115f, 52f, 0.20f, 0)
-        addFilteredNoise(buf, 0f, 0.12f, 480f, 1150f, 0.15f)
+        val buf = makeBuf(0.22f)
+        // Explosive boot push-off + cloth snap + crisp upward exhale/effort cue
+        addTone(buf, 0f, 0.10f, 138f, 64f, 0.36f, 0)
+        addTone(buf, 0.02f, 0.13f, 158f, 118f, 0.18f, 1)
+        addFilteredNoise(buf, 0f, 0.16f, 580f, 1850f, 0.28f, decayRate = 4.2f)
+        addFilteredNoise(buf, 0.03f, 0.15f, 920f, 620f, 0.20f, attackFrac = 0.15f)
+        return buf
+    }
+
+    private fun synthBreath(heavy: Boolean): FloatArray {
+        // Dual-phase inhale + exhale vocal-tract filtered air rush
+        val dur = if (heavy) 0.72f else 0.58f
+        val buf = makeBuf(dur)
+        val inDur = if (heavy) 0.25f else 0.20f
+        val exStart = inDur + 0.04f
+        val exDur = dur - exStart
+        // Inhale: soft rising airway sound
+        addFilteredNoise(buf, 0f, inDur, 480f, 920f, if (heavy) 0.34f else 0.20f, decayRate = 2.0f, attackFrac = 0.32f)
+        // Exhale: warmer descending chest/mouth breath
+        addFilteredNoise(buf, exStart, exDur, if (heavy) 840f else 680f, 310f, if (heavy) 0.42f else 0.25f, decayRate = 2.6f, attackFrac = 0.18f)
+        if (heavy) {
+            // Subtle vocal cord sigh formant
+            addTone(buf, exStart + 0.02f, exDur * 0.7f, 155f, 115f, 0.09f, 1)
+        }
+        return buf
+    }
+
+    private fun synthHeartbeat(): FloatArray {
+        val buf = makeBuf(0.46f)
+        // Lub-dub muffled sub-bass cardiac pulse
+        addTone(buf, 0f, 0.13f, 64f, 36f, 0.52f, 0)
+        addTone(buf, 0.18f, 0.15f, 54f, 32f, 0.40f, 0)
+        return buf
+    }
+
+    private fun synthCasingClink(): FloatArray {
+        val buf = makeBuf(0.11f)
+        addTone(buf, 0f, 0.06f, 4280f, 3920f, 0.22f, 0)
+        addTone(buf, 0.038f, 0.05f, 4720f, 4450f, 0.14f, 0)
         return buf
     }
 

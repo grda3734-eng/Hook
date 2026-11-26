@@ -43,7 +43,8 @@ data class ParticleItem(
     var startScale: Float = 1f,
     var endScale: Float = 1f,
     var currentScale: Float = 1f,
-    var alpha: Float = 1f
+    var alpha: Float = 1f,
+    var hasBounced: Boolean = false
 )
 
 data class MuzzleBlastItem(
@@ -217,6 +218,7 @@ class VFXManager {
         slot.endScale = 1f
         slot.currentScale = 1f
         slot.alpha = 1f
+        slot.hasBounced = false
         slot.pos.copyFrom(worldPos)
         slot.rot.set(rng.nextFloat() * 3f, rng.nextFloat() * 3f, rng.nextFloat() * 3f)
         val rSpeed = 1.8f + rng.nextFloat() * 0.9f
@@ -306,7 +308,7 @@ class VFXManager {
         }
     }
 
-    fun update(dt: Float) {
+    fun update(dt: Float, onCasingBounce: (() -> Unit)? = null) {
         for (i in blasts.indices) {
             val b = blasts[i]
             if (!b.active) continue
@@ -361,6 +363,10 @@ class VFXManager {
                     p.rot.z += p.rotVel.z * dt
                     if (p.pos.y < 0.03f) {
                         p.pos.y = 0.03f
+                        if (!p.hasBounced) {
+                            p.hasBounced = true
+                            onCasingBounce?.invoke()
+                        }
                         p.vel.y = abs(p.vel.y) * 0.35f
                         p.vel.x *= 0.6f
                         p.vel.z *= 0.6f
