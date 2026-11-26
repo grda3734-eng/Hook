@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">StrikeZone Ops</string>
+    <string name="brand_title">STRIKEZONE OPS</string>
+    <string name="brand_subtitle">نبرد تاکتیکی اول‌شخص سه‌بعدی</string>
+    <string name="action_settings">تنظیمات</string>
+    <string name="action_sound">صدا</string>
+    <string name="action_deploy">شروع نبرد</string>
+    <string name="action_back_lobby">بازگشت به لابی</string>
+    <string name="action_done">تایید</string>
+</resources>
